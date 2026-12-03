@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cellular Automaton + Riffle Hash Tester</title>
+<style>
+  :root{
+    --bg:#fafaf8;--fg:#1a1a1a;--muted:#6b6b66;--line:#d8d8d2;--panel:#fff;--accent:#1f4e8c;
+    --cellon:#111;--celloff:#fff;--cap:#dbe6f5;--hit:#d9480f;
+    --good:#1a7f37;--bad:#c0392b;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#16161a;--fg:#ececea;--muted:#9a9a94;--line:#3a3a40;--panel:#1e1e23;--accent:#7fb0ee;
+      --cellon:#f2f2ee;--celloff:#111114;--cap:#26324a;--hit:#ff8a4c;--good:#4cc774;--bad:#ff7b6b;}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:1000px;margin:0 auto;padding:24px 16px 56px}
+  h1{font-size:20px;margin:0 0 4px;font-weight:600}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px;font-weight:600}
+  h3{font-size:15px;margin:22px 0 6px;font-weight:600}
+  p.sub{margin:0 0 20px;color:var(--muted)}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+  label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+  label.inline{flex-direction:row;align-items:center;gap:8px;color:var(--fg)}
+  input[type=text],input[type=number],select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px;width:100%}
+  textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;resize:vertical}
+  input[type=range]{width:100%}
+  .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:10px}
+  .grow{flex:1 1 260px}
+  .btn{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 14px;cursor:pointer}
+  .btn:hover{border-color:var(--accent)} .btn:disabled{opacity:.5;cursor:default}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-all}
+  .info{font-size:13px;color:var(--muted);margin-top:8px}
+  .info b{color:var(--fg)}
+  canvas{display:block;image-rendering:pixelated;border:1px solid var(--line);max-width:100%}
+  .scroll{overflow:auto;max-height:680px;border:1px solid var(--line)}
+  .scroll canvas{border:0}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
+  .card{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);min-width:0}
+  .card canvas{width:100%;height:auto;margin:8px 0}
+  .card .t{font-weight:600;word-break:break-all}
+  .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+  .three canvas{width:100%;height:auto}
+  .three .cap{font-size:12px;color:var(--muted);margin-bottom:4px}
+  table.tests{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  table.tests th,table.tests td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.tests th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  .pass{color:var(--good);font-weight:600} .fail{color:var(--bad);font-weight:600} .na{color:var(--muted)}
+  .checks{margin:0;padding:0;list-style:none}
+  .checks li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .checks li:last-child{border-bottom:0}
+  .checks .tag{width:44px;flex:none}
+  .legend{font-size:12px;color:var(--muted);margin-top:6px}
+  @media(max-width:640px){.three{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Cellular Automaton + Riffle Hash Tester</h1>
+  <p class="sub">The input string becomes <i>n</i> bits (UTF-8, most significant bit first). Those bits are the first row of an <i>n</i>-wide grid. Each step (<i>n</i> of them by default, adjustable in the options) applies the chosen rule (Rule 30 by default) with wraparound (the last cell is the first cell's left neighbor), then a perfect riffle shuffle of the row. After the iterations, the first <i>n</i> cells of the row are the digest. An output-length option below changes that: a shorter output keeps the front of the digest, and a longer one keeps the same grid running and grabs more rows. An option below switches to fixed white caps instead, shown as faint blue columns.</p>
+
+  <section>
+    <h2>Options</h2>
+    <div class="row" style="margin-top:0">
+      <label class="inline">Rule (0 to 255)
+        <input type="number" id="optRule" min="0" max="255" step="1" value="30" style="width:80px">
+      </label>
+      <label class="inline"><input type="checkbox" id="optWrap" checked> Wrap around (unchecked: fixed white caps at both ends)</label>
+      <label class="inline"><input type="checkbox" id="optRiffle" checked> Riffle shuffle after each step</label>
+      <label class="inline">Cells left out of the riffle
+        <input type="number" id="optSkip" min="0" step="1" value="3" style="width:80px">
+      </label>
+      <label class="inline">Append bits to the input
+        <input type="text" id="optApp" value="10101" placeholder="e.g. 1011" inputmode="numeric" autocomplete="off" spellcheck="false" style="width:150px">
+      </label>
+      <label class="inline">Iterations
+        <select id="optIterMode" style="width:auto">
+          <option value="n">n (one per cell)</option>
+          <option value="mult">a number times n</option>
+          <option value="sqrt">a number times &radic;n</option>
+          <option value="log" selected>a number times log<sub>2</sub> n</option>
+          <option value="fixed">a fixed number</option>
+        </select>
+        <input type="number" id="optIterVal" min="0" step="any" value="8" style="width:90px">
+      </label>
+      <label class="inline">Output length
+        <select id="optOutMode" style="width:auto">
+          <option value="n">n (message length)</option>
+          <option value="fixed" selected>a set number of bits</option>
+        </select>
+        <input type="number" id="optOutVal" min="1" step="1" value="512" style="width:90px">
+      </label>
+    </div>
+    <div class="info"><b>Shift note:</b> with wraparound, rotating the input rotates the digest when there is no riffle (any rule), and also for a full-row riffle at any odd width. Leaving the first 1 or more cells out of the shuffle (they stay put, and the rest of the row is riffled) breaks that symmetry at every width. You can type any number of cells to leave out, and any string of 0s and 1s to append. Battery section 7 measures this. The boundary, left-out, append and iteration options apply to every section, including the battery. The iteration count is measured against the grid width, which includes any appended bits, and a larger count or a longer output makes the battery slower. A longer output also changes what the digest-based checks measure, since each output then comes from several rounds of the same grid. The append option applies everywhere, including the battery: appended bits are added after the input bits, so the width and the step count grow, and then the last cells of the final row (as many as were appended) are ignored, so the digest keeps the input's length. The riffle checkbox, like every other option, applies to every section including the battery.</div>
+  </section>
+
+  <section>
+    <h2>Hash a string</h2>
+    <label>Input
+      <input type="text" id="inp" value="hello world from across the sea and stars" spellcheck="false">
+    </label>
+    <div class="info" id="hInfo"></div>
+    <div class="mono" id="hHex" style="margin-top:6px"></div>
+    <div style="margin-top:10px" class="scroll"><canvas id="gameCv"></canvas></div>
+    <div class="legend">Time runs downward. Row 0 is the input bits, the last row is the digest. Black = 1.</div>
+  </section>
+
+  <section>
+    <h2>Compare many strings</h2>
+    <label>One string per line (up to 24 lines, 64 bytes each)
+      <textarea id="many" rows="8" spellcheck="false">hello world from across the sea and stars
+hello world from across the sea and starS
+Hello world from across the sea and stars
+hello world from across the sea and stars!
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+000000000000000000000000000000000000000000000000
+1234567890123456789012345678901234567890123456
+1234567890123456789012345678901234567890123457</textarea>
+    </label>
+    <div class="cards" id="cards"></div>
+    <div class="info">The first two lines differ in exactly one input bit (the final "s" against "S"), and so do the last two lines (the final digit, 6 against 7).</div>
+  </section>
+
+  <section>
+    <h2>Single-bit change</h2>
+    <div class="row" style="margin-top:0">
+      <label class="grow">Input
+        <input type="text" id="flipStr" value="hello world from across the sea and stars" spellcheck="false">
+      </label>
+      <label class="grow">Flip input bit: <span id="flipLab">0</span>
+        <input type="range" id="flipIdx" min="0" max="87" step="1" value="0">
+      </label>
+    </div>
+    <div class="info" id="flipInfo"></div>
+    <div class="three">
+      <div><div class="cap">Original</div><canvas id="fc0"></canvas></div>
+      <div><div class="cap">One bit flipped</div><canvas id="fc1"></canvas></div>
+      <div><div class="cap">Difference (orange = cells that differ)</div><canvas id="fc2"></canvas></div>
+    </div>
+    <div style="margin-top:12px"><canvas id="flipPlot" style="width:100%;height:110px"></canvas></div>
+    <div class="legend">Fraction of cells that differ in each row. Dashed line at 0.5, the ideal once the change has spread.</div>
+  </section>
+
+  <section>
+    <h2>Statistical battery</h2>
+    <div class="row" style="margin-top:0">
+      <label style="width:180px">Samples per test
+        <select id="samples">
+          <option value="300">300 (quick)</option>
+          <option value="1000" selected>1000</option>
+          <option value="3000">3000</option>
+          <option value="8000">8000 (slow)</option>
+        </select>
+      </label>
+      <label style="width:120px">Seed
+        <input type="number" id="seed" value="12345">
+      </label>
+      <button class="btn primary" id="run">Run battery</button>
+      <span class="info" id="prog" style="margin:0 0 6px"></span>
+    </div>
+    <div id="summary"></div>
+    <div id="battery"></div>
+    <div class="info" style="margin-top:16px">These are necessary conditions, not a security proof. Passing every check here would not make this a cryptographic hash, and a failure points at a specific weakness.</div>
+  </section>
+</main>
+
+<script>
+(function(){
+// ---------- special functions ----------
+function lgamma(x){
+  var c=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5];
+  var y=x, tmp=x+5.5;
+  tmp -= (x+0.5)*Math.log(tmp);
+  var ser=1.000000000190015;
+  for (var j=0;j<6;j++){ y+=1; ser+=c[j]/y; }
+  return -tmp+Math.log(2.5066282746310005*ser/x);
+}
+// regularized upper incomplete gamma Q(a,x)
+function gammq(a,x){
+  if (x<=0) return 1;
+  var lg = -x + a*Math.log(x) - lgamma(a);
+  if (x < a+1){
+    var ap=a, sum=1/a, del=sum;
+    for (var n=0;n<5000;n++){ ap++; del*=x/ap; sum+=del; if (Math.abs(del)<Math.abs(sum)*1e-15) break; }
+    return 1 - sum*Math.exp(lg);
+  }
+  var tiny=1e-300, b=x+1-a, c=1/tiny, d=1/b, h=d;
+  for (var i=1;i<5000;i++){
+    var an=-i*(i-a); b+=2; d=an*d+b; if (Math.abs(d)<tiny) d=tiny;
+    c=b+an/c; if (Math.abs(c)<tiny) c=tiny;
+    d=1/d; var del2=d*c; h*=del2;
+    if (Math.abs(del2-1)<1e-15) break;
+  }
+  return Math.exp(lg)*h;
+}
+function erfc(x){ var q=gammq(0.5,x*x); return x>=0 ? q : 2-q; }
+function Phi(z){ return 0.5*erfc(-z/Math.SQRT2); }
+
+function fft(re,im){
+  var n=re.length, i, j=0, t;
+  for (i=1;i<n;i++){
+    var bit=n>>1;
+    for (; j&bit; bit>>=1) j^=bit;
+    j^=bit;
+    if (i<j){ t=re[i]; re[i]=re[j]; re[j]=t; t=im[i]; im[i]=im[j]; im[j]=t; }
+  }
+  for (var len=2; len<=n; len<<=1){
+    var ang=-2*Math.PI/len, wr=Math.cos(ang), wi=Math.sin(ang), half=len>>1;
+    for (i=0;i<n;i+=len){
+      var cr=1, ci=0;
+      for (var k=0;k<half;k++){
+        var a=i+k, b2=a+half;
+        var vr=re[b2]*cr-im[b2]*ci, vi=re[b2]*ci+im[b2]*cr;
+        re[b2]=re[a]-vr; im[b2]=im[a]-vi; re[a]+=vr; im[a]+=vi;
+        var ncr=cr*wr-ci*wi; ci=cr*wi+ci*wr; cr=ncr;
+      }
+    }
+  }
+}
+
+// ---------- individual tests (b is a Uint8Array of 0/1) ----------
+function tFrequency(b){
+  var n=b.length, s=0;
+  for (var i=0;i<n;i++) s+= b[i]?1:-1;
+  return { stat:'S/√n = '+(s/Math.sqrt(n)).toFixed(3), p: erfc(Math.abs(s)/Math.sqrt(n)/Math.SQRT2) };
+}
+function tBlockFreq(b, Mgiven){
+  var n=b.length, M=Mgiven||Math.max(20, Math.floor(n/100)+1), N=Math.floor(n/M), chi=0;
+  for (var i=0;i<N;i++){
+    var s=0; for (var j=0;j<M;j++) s+=b[i*M+j];
+    var pi=s/M; chi+=(pi-0.5)*(pi-0.5);
+  }
+  chi*=4*M;
+  return { stat:'χ² = '+chi.toFixed(2)+' (M='+M+', N='+N+')', p: gammq(N/2, chi/2) };
+}
+function tRuns(b){
+  var n=b.length, ones=0, i;
+  for (i=0;i<n;i++) ones+=b[i];
+  var pi=ones/n;
+  if (Math.abs(pi-0.5) >= 2/Math.sqrt(n)) return { stat:'π = '+pi.toFixed(3)+' (prerequisite failed)', p:0 };
+  var V=1; for (i=0;i<n-1;i++) if (b[i]!==b[i+1]) V++;
+  var p = erfc(Math.abs(V-2*n*pi*(1-pi))/(2*Math.sqrt(2*n)*pi*(1-pi)));
+  return { stat:'runs = '+V+' (expected ≈ '+(2*n*pi*(1-pi)).toFixed(0)+')', p:p };
+}
+function tLongestRun(b){
+  var n=b.length, N=Math.floor(n/8), v=[0,0,0,0], i, j;
+  for (i=0;i<N;i++){
+    var run=0, best=0;
+    for (j=0;j<8;j++){ if (b[i*8+j]){ run++; if (run>best) best=run; } else run=0; }
+    v[best<=1?0:best===2?1:best===3?2:3]++;
+  }
+  var pis=[55/256,94/256,59/256,48/256], chi=0;
+  for (i=0;i<4;i++){ var e=N*pis[i]; chi+=(v[i]-e)*(v[i]-e)/e; }
+  return { stat:'χ² = '+chi.toFixed(2)+' (8-bit blocks, N='+N+')', p: gammq(1.5, chi/2) };
+}
+function phiApEn(b,m){
+  var n=b.length, cnt=new Float64Array(1<<m), i, j;
+  for (i=0;i<n;i++){ var k=0; for (j=0;j<m;j++) k=(k<<1)|b[(i+j)%n]; cnt[k]++; }
+  var s=0; for (i=0;i<cnt.length;i++) if (cnt[i]>0){ var q=cnt[i]/n; s+=q*Math.log(q); }
+  return s;
+}
+function tApEn(b, m){
+  m = m||2;
+  var n=b.length, ap=phiApEn(b,m)-phiApEn(b,m+1), chi=2*n*(Math.LN2-ap);
+  return { stat:'ApEn = '+ap.toFixed(4)+' (max ln 2 = 0.6931)', p: gammq(Math.pow(2,m-1), chi/2) };
+}
+function tCusum(b){
+  var n=b.length, s=0, z=0, i;
+  for (i=0;i<n;i++){ s+= b[i]?1:-1; if (Math.abs(s)>z) z=Math.abs(s); }
+  var sn=Math.sqrt(n), s1=0, s2=0, k;
+  for (k=Math.floor((-n/z+1)/4); k<=Math.floor((n/z-1)/4); k++) s1+=Phi((4*k+1)*z/sn)-Phi((4*k-1)*z/sn);
+  for (k=Math.floor((-n/z-3)/4); k<=Math.floor((n/z-1)/4); k++) s2+=Phi((4*k+3)*z/sn)-Phi((4*k+1)*z/sn);
+  return { stat:'max|walk| = '+z+' (≈ '+(z/sn).toFixed(2)+'√n)', p: 1-s1+s2 };
+}
+function tSpectral(b){
+  var n=b.length, N=1; while (N*2<=n) N*=2;
+  var re=new Float64Array(N), im=new Float64Array(N), i;
+  for (i=0;i<N;i++) re[i]= b[i]?1:-1;
+  fft(re,im);
+  var T=Math.sqrt(Math.log(1/0.05)*N), N0=0.95*N/2, N1=0;
+  for (i=0;i<N/2;i++) if (Math.sqrt(re[i]*re[i]+im[i]*im[i])<T) N1++;
+  var d=(N1-N0)/Math.sqrt(N*0.95*0.05/4);
+  return { stat:'peaks below T: '+N1+' vs '+N0.toFixed(1)+' (N='+N+')', p: erfc(Math.abs(d)/Math.SQRT2) };
+}
+function tWords4(b){
+  var n=b.length, N=Math.floor(n/4), cnt=new Float64Array(16), i;
+  for (i=0;i<N;i++) cnt[(b[4*i]<<3)|(b[4*i+1]<<2)|(b[4*i+2]<<1)|b[4*i+3]]++;
+  var e=N/16, chi=0, H=0;
+  for (i=0;i<16;i++){ chi+=(cnt[i]-e)*(cnt[i]-e)/e; if (cnt[i]>0){ var q=cnt[i]/N; H-=q*Math.log(q)/Math.LN2; } }
+  return { stat:'χ² = '+chi.toFixed(1)+', entropy '+(H/4).toFixed(4)+' bits/bit', p: gammq(7.5, chi/2) };
+}
+function tAutocorr(b, maxLag){
+  maxLag = maxLag||16;
+  var n=b.length, ones=0, i;
+  for (i=0;i<n;i++) ones+=b[i];
+  var mean=ones/n, v0=0;
+  for (i=0;i<n;i++){ var d=b[i]-mean; v0+=d*d; }
+  if (v0===0) return { stat:'constant stream', p:0 };
+  var Q=0, lagMin=1, rMin=0;
+  for (var lag=1; lag<=maxLag; lag++){
+    var c=0; for (i=0;i<n-lag;i++) c+=(b[i]-mean)*(b[i+lag]-mean);
+    var r=c/v0; Q+=r*r;
+    if (Math.abs(r)>Math.abs(rMin)){ rMin=r; lagMin=lag; }
+  }
+  Q*=n; // Box-Pierce: ~ chi-square with maxLag degrees of freedom under the null
+  return { stat:'Q = '+Q.toFixed(1)+' (df '+maxLag+'); largest r at lag '+lagMin+': '+rMin.toFixed(4), p: gammq(maxLag/2, Q/2) };
+}
+
+var TEST_LIST = [
+  { name:'Frequency (monobit)',          need:100,  fn:tFrequency },
+  { name:'Block frequency',              need:100,  fn:tBlockFreq },
+  { name:'Runs',                         need:100,  fn:tRuns },
+  { name:'Longest run of ones (8-bit)',  need:128,  fn:tLongestRun },
+  { name:'Cumulative sums (forward)',    need:100,  fn:tCusum },
+  { name:'Approximate entropy (m = 2)',  need:64,   fn:tApEn },
+  { name:'4-bit word uniformity',        need:320,  fn:tWords4 },
+  { name:'Autocorrelation (lags 1–16)', need:100, fn:tAutocorr },
+  { name:'Spectral (DFT)',               need:1000, fn:tSpectral }
+];
+function runSuite(b){
+  return TEST_LIST.map(function(t){
+    if (b.length < t.need) return { name:t.name, need:t.need, na:true };
+    var r=t.fn(b); return { name:t.name, need:t.need, stat:r.stat, p:r.p, na:false };
+  });
+}
+if (typeof module!=='undefined') module.exports={runSuite:runSuite, tFrequency:tFrequency, tRuns:tRuns, tCusum:tCusum, tBlockFreq:tBlockFreq, tApEn:tApEn, tSpectral:tSpectral, tLongestRun:tLongestRun, gammq:gammq, erfc:erfc};
+
+
+// ===== Rule 30 + riffle hash core =====
+// The input bits (plus any appended bits) are the first row of a row as wide as they are. Each
+// iteration applies Rule 30 (with wraparound, or with white caps beyond both ends), then a perfect
+// out-shuffle (riffle) that may leave the first few cells in place. After the chosen number of
+// iterations the first `keep` cells of the row (the message length, ignoring appended cells) are
+// grabbed. If more output is wanted, the same row keeps evolving for another round of iterations
+// and another grab, until there are enough bits.
+var destCache = {};
+var RIFFLE_SKIP = 0;   // number of leading cells left out of the shuffle (they stay in place)
+function setSkip(k){ RIFFLE_SKIP = Math.max(0, k|0); }
+var HASH_WRAP = true;   // true: ring (wraparound); false: fixed white caps beyond both ends
+function setWrap(v){ HASH_WRAP = !!v; }
+var RULE = 30;   // Wolfram rule number, 0 to 255
+function setRule(r){ RULE = ((r|0)%256+256)%256; }
+
+var APPEND_BITS = new Uint8Array(0);   // bits appended to every message before hashing (see hashMsg)
+var APPEND_K = 0;
+// a: a string of 0s and 1s (other characters are ignored), an array of bits, or a count of 1 bits
+function setAppend(a){
+  var arr=[], i;
+  if (typeof a==='number'){ for (i=0;i<a;i++) arr.push(1); }
+  else { var s = typeof a==='string' ? a : Array.prototype.join.call(a,''); for (i=0;i<s.length;i++) if (s[i]==='0'||s[i]==='1') arr.push(+s[i]); }
+  APPEND_BITS=Uint8Array.from(arr); APPEND_K=APPEND_BITS.length;
+}
+
+// Iterations per round: 'n' = one per cell (the width), 'mult' = round(value * width),
+// 'sqrt' = round(value * sqrt(width)), 'log' = round(value * log2(width)), 'fixed' = round(value)
+var ITER_MODE = 'n', ITER_VAL = 1;
+function setIter(mode, val){
+  ITER_MODE = (mode==='mult' || mode==='sqrt' || mode==='log' || mode==='fixed') ? mode : 'n';
+  ITER_VAL = +val; if (!isFinite(ITER_VAL) || ITER_VAL<0) ITER_VAL = 0;
+}
+function stepsFor(n){
+  if (ITER_MODE==='mult') return Math.round(ITER_VAL*n);
+  if (ITER_MODE==='sqrt') return Math.round(ITER_VAL*Math.sqrt(n));
+  if (ITER_MODE==='log') return Math.round(ITER_VAL*Math.log(Math.max(n,1))/Math.LN2);
+  if (ITER_MODE==='fixed') return Math.round(ITER_VAL);
+  return n;
+}
+// Output length: 'n' = the message length, 'fixed' = a set number of bits
+var OUT_MODE = 'n', OUT_VAL = 128;
+function setOut(mode, val){
+  OUT_MODE = mode==='fixed' ? 'fixed' : 'n';
+  OUT_VAL = +val; if (!isFinite(OUT_VAL) || OUT_VAL<1) OUT_VAL = 1;
+}
+function outLenFor(msgLen){
+  if (msgLen<=0) return 0;
+  return OUT_MODE==='fixed' ? Math.max(1, Math.round(OUT_VAL)) : msgLen;
+}
+// number of grabs needed, and total rows of the game (row 0 is the input)
+function chunksFor(msgLen){ return msgLen<=0 ? 0 : Math.max(1, Math.ceil(outLenFor(msgLen)/msgLen)); }
+function gameRows(width, msgLen){ return stepsFor(width)*chunksFor(msgLen)+1; }
+
+function riffleDest(n){
+  var key = n+':'+RIFFLE_SKIP;
+  if (destCache[key]) return destCache[key];
+  var skip = Math.min(RIFFLE_SKIP, n), m = n-skip, h=(m+1)>>1, d=new Int32Array(n), i;
+  for (i=0;i<skip;i++) d[i]=i;
+  for (i=skip;i<n;i++){ var j=i-skip; d[i] = skip + (m<2 ? j : (j<h ? 2*j : 2*(j-h)+1)); }
+  destCache[key]=d; return d;
+}
+function strToBits(s){
+  var bytes = new TextEncoder().encode(s), bits = new Uint8Array(bytes.length*8);
+  for (var i=0;i<bytes.length;i++) for (var j=0;j<8;j++) bits[i*8+j] = (bytes[i]>>(7-j))&1;
+  return bits;
+}
+// one iteration: Rule 30 into nxt, with the riffle applied as the cells are written
+function stepOnce(cur, nxt, n, riffle, dest, wrap){
+  var edgeL = wrap ? cur[n-1] : 0, edgeR = wrap ? cur[0] : 0, i;
+  if (riffle){
+    for (i=0;i<n;i++){
+      var l=i>0?cur[i-1]:edgeL, r=i<n-1?cur[i+1]:edgeR;
+      nxt[dest[i]] = (RULE >> ((l<<2)|(cur[i]<<1)|r)) & 1;
+    }
+  } else {
+    for (i=0;i<n;i++){
+      var l2=i>0?cur[i-1]:edgeL, r2=i<n-1?cur[i+1]:edgeR;
+      nxt[i] = (RULE >> ((l2<<2)|(cur[i]<<1)|r2)) & 1;
+    }
+  }
+}
+// Single round: returns the whole final row after stepsFor(n) iterations.
+// rec (optional): Uint8Array of (steps+1)*n to receive every row, row 0 = input.
+function hashBits(bits, riffle, rec){
+  var n=bits.length;
+  if (n===0) return new Uint8Array(0);
+  var cur=Uint8Array.from(bits), nxt=new Uint8Array(n), dest=riffleDest(n), t, tmp, steps=stepsFor(n);
+  if (rec) rec.set(cur,0);
+  for (t=1;t<=steps;t++){
+    stepOnce(cur,nxt,n,riffle,dest,HASH_WRAP);
+    tmp=cur; cur=nxt; nxt=tmp;
+    if (rec) rec.set(cur,t*n);
+  }
+  return cur;
+}
+// Full output. row = message bits plus any appended bits; keep = message length.
+// After each round of stepsFor(width) iterations, grab the first `keep` cells; repeat (continuing
+// the same evolution) until outLenFor(keep) bits are gathered, then cut to length.
+// rec (optional): Uint8Array of gameRows(width, keep)*width receiving every row.
+// marks (optional): an array that receives the row index of every grab.
+function hashRows(row, keep, riffle, rec, marks){
+  var n=row.length, L=outLenFor(keep);
+  if (n===0 || keep<=0 || L<=0) return new Uint8Array(0);
+  var cur=Uint8Array.from(row), nxt=new Uint8Array(n), dest=riffleDest(n), steps=stepsFor(n);
+  var chunks=chunksFor(keep), out=new Uint8Array(L), rowIdx=0, c, t, tmp;
+  if (rec) rec.set(cur,0);
+  for (c=0;c<chunks;c++){
+    for (t=0;t<steps;t++){
+      stepOnce(cur,nxt,n,riffle,dest,HASH_WRAP);
+      tmp=cur; cur=nxt; nxt=tmp; rowIdx++;
+      if (rec) rec.set(cur,rowIdx*n);
+    }
+    var take=Math.min(keep, L-c*keep);
+    for (t=0;t<take;t++) out[c*keep+t]=cur[t];
+    if (marks) marks.push(rowIdx);
+  }
+  return out;
+}
+// Hash a message the way the page does for strings: append the APPEND_BITS, then hashRows.
+// With the default output length the digest has the same length as the message.
+function hashMsg(bits, riffle){
+  var n=bits.length, c=bits;
+  if (APPEND_K){ c=new Uint8Array(n+APPEND_K); c.set(bits); c.set(APPEND_BITS, n); }
+  return hashRows(c, n, riffle);
+}
+function bitsToHex(bits){
+  var s='', n=bits.length;
+  for (var i=0;i<n;i+=4){
+    var v=0; for (var j=0;j<4;j++) v=(v<<1)|(i+j<n?bits[i+j]:0);
+    s+=v.toString(16);
+  }
+  return s;
+}
+function hamming(a,b){ var c=0; for (var i=0;i<a.length;i++) c+=a[i]^b[i]; return c; }
+function density(a){ var c=0; for (var i=0;i<a.length;i++) c+=a[i]; return a.length? c/a.length : 0; }
+
+// ===== random helpers =====
+function mulberry32(a){
+  return function(){
+    a|=0; a=a+0x6D2B79F5|0;
+    var t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;
+    return ((t^t>>>14)>>>0)/4294967296;
+  };
+}
+function randBits(n,rng){ var b=new Uint8Array(n); for (var i=0;i<n;i++) b[i]=rng()<0.5?1:0; return b; }
+
+// ===== statistics (all use hashMsg, so they follow every setting) =====
+// Flip one random message bit; fraction of the digest bits that change. Ideal mean 0.5.
+function avalancheStat(n, samples, riffle, rng){
+  var mean=0, m2=0, mn=1, mx=0;
+  for (var s=1;s<=samples;s++){
+    var x=randBits(n,rng), h0=hashMsg(x,riffle).slice();
+    var j=Math.floor(rng()*n); x[j]^=1;
+    var f=hamming(h0, hashMsg(x,riffle))/h0.length;
+    var d=f-mean; mean+=d/s; m2+=d*(f-mean);
+    if (f<mn) mn=f; if (f>mx) mx=f;
+  }
+  return { mean:mean, std:Math.sqrt(m2/Math.max(1,samples-1)), min:mn, max:mx };
+}
+// Strict avalanche matrix: P[i*cols+j] = P(digest bit j flips | message bit i flips).
+function sacMatrix(n, samples, riffle, rng){
+  var cols=outLenFor(n), cnt=new Float64Array(n*cols);
+  for (var s=0;s<samples;s++){
+    var x=randBits(n,rng), h0=hashMsg(x,riffle).slice();
+    for (var i=0;i<n;i++){
+      x[i]^=1;
+      var h1=hashMsg(x,riffle);
+      for (var j=0;j<cols;j++) cnt[i*cols+j]+= h0[j]^h1[j];
+      x[i]^=1;
+    }
+  }
+  var cells=n*cols, P=new Float64Array(cells), sum=0, mn=1, mx=0, maxZ=0, bad=0, sd=Math.sqrt(0.25/samples);
+  for (var k=0;k<cells;k++){
+    var p=cnt[k]/samples; P[k]=p; sum+=p; if (p<mn) mn=p; if (p>mx) mx=p;
+    var z=Math.abs(p-0.5)/sd; if (z>maxZ) maxZ=z; if (z>4) bad++;
+  }
+  return { P:P, rows:n, cols:cols, mean:sum/cells, min:mn, max:mx, maxZ:maxZ, badCells:bad, cells:cells };
+}
+// Digest bit balance over random messages.
+function biasStat(n, samples, riffle, rng){
+  var m=outLenFor(n), ones=new Float64Array(m);
+  for (var s=0;s<samples;s++){
+    var h=hashMsg(randBits(n,rng),riffle);
+    for (var j=0;j<m;j++) ones[j]+=h[j];
+  }
+  var sd=Math.sqrt(0.25/samples), mn=1, mx=0, maxZ=0, bad=0, chi=0;
+  for (var j2=0;j2<m;j2++){
+    var p=ones[j2]/samples; if (p<mn) mn=p; if (p>mx) mx=p;
+    var z=(p-0.5)/sd; chi+=z*z; if (Math.abs(z)>maxZ) maxZ=Math.abs(z); if (Math.abs(z)>4) bad++;
+  }
+  return { p:Array.from(ones, function(c){return c/samples;}), min:mn, max:mx, maxZ:maxZ, bad:bad, chi:chi, df:m };
+}
+// Exhaustive: hash every n-bit message. Digests of up to 24 bits are counted exactly in a table;
+// longer ones are keyed by a 53-bit fingerprint (collisions of the fingerprint itself are negligible).
+function exhaustive(n, riffle){
+  var m=outLenFor(n), N=1<<n, x=new Uint8Array(n), i, v, k;
+  var distinct=0, maxMult=0;
+  if (m<=24){
+    var table=new Uint32Array(1<<m);
+    for (k=0;k<N;k++){
+      for (i=0;i<n;i++) x[i]=(k>>(n-1-i))&1;
+      var h=hashMsg(x,riffle); v=0;
+      for (i=0;i<m;i++) v=(v<<1)|h[i];
+      table[v>>>0]++;
+    }
+    for (i=0;i<table.length;i++){ if (table[i]>0) distinct++; if (table[i]>maxMult) maxMult=table[i]; }
+  } else {
+    var map=new Map();
+    for (k=0;k<N;k++){
+      for (i=0;i<n;i++) x[i]=(k>>(n-1-i))&1;
+      var d=hashMsg(x,riffle), a=0x811c9dc5, b=0x9747b28c;
+      for (i=0;i<m;i++){ a=Math.imul(a^d[i],16777619); b=Math.imul(b^(d[i]+i*2+1),0x85ebca6b); b^=b>>>13; }
+      var key=(a>>>0)*2097152 + ((b>>>0)&2097151);
+      map.set(key,(map.get(key)||0)+1);
+    }
+    map.forEach(function(c){ distinct++; if (c>maxMult) maxMult=c; });
+  }
+  var r=N/Math.pow(2,m), ref = r<1e-9 ? 1-r/2 : (1-Math.exp(-r))/r;   // distinct fraction for a random function
+  return { N:N, distinct:distinct, maxMult:maxMult, fraction:distinct/N, reference:ref };
+}
+// Streams of digest bits for randomness testing
+function counterStream(n, count, riffle){
+  var m=outLenFor(n), out=new Uint8Array(m*count), x=new Uint8Array(n);
+  for (var c=0;c<count;c++){
+    for (var i=0;i<n;i++) x[i]= n-1-i<31 ? ((c>>>(n-1-i))&1) : 0;
+    out.set(hashMsg(x,riffle), c*m);
+  }
+  return out;
+}
+function randomStream(n, count, riffle, rng){
+  var m=outLenFor(n), out=new Uint8Array(m*count);
+  for (var c=0;c<count;c++) out.set(hashMsg(randBits(n,rng),riffle), c*m);
+  return out;
+}
+function diffStream(n, count, riffle, rng){
+  var m=outLenFor(n), out=new Uint8Array(m*count);
+  for (var c=0;c<count;c++){
+    var x=randBits(n,rng), h0=hashMsg(x,riffle).slice();
+    x[Math.floor(rng()*n)]^=1;
+    var h1=hashMsg(x,riffle);
+    for (var i=0;i<m;i++) out[c*m+i]=h0[i]^h1[i];
+  }
+  return out;
+}
+
+// ===== shift (rotation) structure =====
+function rotRight(x,s){ var n=x.length, y=new Uint8Array(n); for (var i=0;i<n;i++) y[(i+s)%n]=x[i]; return y; }
+// smallest Hamming distance between a and any cyclic rotation of b
+function minRotDist(a,b){
+  var n=a.length, best=n;
+  for (var t=0;t<n;t++){
+    var d=0; for (var i=0;i<n;i++) d += a[i]^b[(i-t+n)%n];
+    if (d<best) best=d;
+  }
+  return best;
+}
+// Rotate a random message right by s = 1, 2, 3 (appended bits stay put) and ask whether the new
+// digest equals the old digest rotated by some amount. exact = fraction of cases where it does.
+function shiftStat(n, trials, riffle, rng){
+  var exact=0, tot=0, sum=0, m=outLenFor(n);
+  for (var k=0;k<trials;k++){
+    var x=randBits(n,rng), h=hashMsg(x,riffle).slice();
+    for (var s=1;s<=3;s++){
+      var best=minRotDist(hashMsg(rotRight(x,s),riffle), h);
+      tot++; sum+=best/m; if (best===0) exact++;
+    }
+  }
+  return { exact:exact/tot, meanMin:sum/tot };
+}
+// What the same measurement gives for two unrelated random strings of digest length
+function shiftBaseline(n, trials, rng){
+  var sum=0, m=outLenFor(n);
+  for (var k=0;k<trials*3;k++) sum+=minRotDist(randBits(m,rng), randBits(m,rng))/m;
+  return sum/(trials*3);
+}
+if (typeof module!=='undefined') module.exports={setOut:setOut,outLenFor:outLenFor,chunksFor:chunksFor,gameRows:gameRows,hashRows:hashRows,setIter:setIter,stepsFor:stepsFor,setAppend:setAppend,hashMsg:hashMsg,setSkip:setSkip,setRule:setRule,shiftStat:shiftStat,shiftBaseline:shiftBaseline,setWrap:setWrap,hashBits:hashBits,strToBits:strToBits,bitsToHex:bitsToHex,hamming:hamming,density:density,mulberry32:mulberry32,randBits:randBits,avalancheStat:avalancheStat,sacMatrix:sacMatrix,biasStat:biasStat,exhaustive:exhaustive,counterStream:counterStream,randomStream:randomStream,diffStream:diffStream};
+
+
+  var $ = function(id){ return document.getElementById(id); };
+  function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function rgb(h){
+    if (h.charAt(0)==='#'){
+      if (h.length===4) h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];
+      return [parseInt(h.substr(1,2),16),parseInt(h.substr(3,2),16),parseInt(h.substr(5,2),16)];
+    }
+    var m=h.match(/\d+/g); return m?[+m[0],+m[1],+m[2]]:[0,0,0];
+  }
+  function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function fmtP(p){ return p<0.0001 ? p.toExponential(1) : p.toFixed(4); }
+  function pct(x){ return (100*x).toFixed(1)+'%'; }
+
+  function inputBits(s){
+    var b = strToBits(s);
+    var a=appBits();
+    if (a.length>0){ var c=new Uint8Array(b.length+a.length); c.set(b); c.set(a,b.length); b=c; }
+    return b;
+  }
+
+  function appStr(){ return $('optApp').value.replace(/[^01]/g,''); }
+  function appBits(){ var s=appStr(), a=new Uint8Array(s.length); for (var i=0;i<s.length;i++) a[i]=+s[i]; return a; }
+  function appCount(){ return appStr().length; }
+  function iterText(){
+    var m=$('optIterMode').value, v=$('optIterVal').value;
+    return m==='mult' ? v+' \u00d7 n (rounded)' : m==='sqrt' ? v+' \u00d7 \u221an (rounded)' : m==='log' ? v+' \u00d7 log\u2082 n (rounded)' : m==='fixed' ? v+' (fixed)' : 'n';
+  }
+  function outText(){
+    return $('optOutMode').value==='fixed' ? $('optOutVal').value+' bits' : 'n bits';
+  }
+  function applyOut(){
+    var m=$('optOutMode').value; $('optOutVal').disabled = (m==='n');
+    var v=parseFloat($('optOutVal').value); setOut(m, isNaN(v)?1:v);
+  }
+  function applyIter(){
+    var m=$('optIterMode').value; $('optIterVal').disabled = (m==='n');
+    var v=parseFloat($('optIterVal').value); setIter(m, isNaN(v)?0:v);
+  }
+  function ruleVal(){ var v=parseInt($('optRule').value,10); return isNaN(v)?30:((v%256)+256)%256; }
+  function skipVal(){ var v=parseInt($('optSkip').value,10); return isNaN(v)||v<0 ? 0 : v; }
+
+  // ---- drawing ----
+  // rec: (rows x n) cells. Canvas has n+2 columns: a white cap on each side.
+  function drawGame(cv, rec, n, rows, xor){
+    var pal={on:rgb(css('--cellon')),off:rgb(css('--celloff')),cap:rgb(css('--cap')),hit:rgb(css('--hit'))};
+    var capOn=!HASH_WRAP, off=capOn?1:0, W=n+(capOn?2:0);
+    cv.width=W; cv.height=rows;
+    var ctx=cv.getContext('2d'), img=ctx.createImageData(W,rows), d=img.data;
+    for (var r=0;r<rows;r++){
+      for (var c=0;c<W;c++){
+        var col;
+        if (capOn && (c===0||c===W-1)) col=pal.cap;
+        else if (rec[r*n+c-off]) col = xor ? pal.hit : pal.on;
+        else col=pal.off;
+        var p=(r*W+c)*4; d[p]=col[0]; d[p+1]=col[1]; d[p+2]=col[2]; d[p+3]=255;
+      }
+    }
+    ctx.putImageData(img,0,0);
+  }
+  function sizeCanvas(cv, n, maxW){
+    var cols=cv.width, scale=Math.max(1, Math.floor(maxW/cols));
+    cv.style.width=(cols*scale)+'px'; cv.style.height=(cv.height*scale)+'px';
+  }
+
+  // ---- section 1: hash a string ----
+  function updateHash(){
+    var s=$('inp').value, bits=inputBits(s), n=bits.length, K=appCount(), riffle=$('optRiffle').checked, cv=$('gameCv');
+    if (n-K===0){
+      $('hInfo').innerHTML='Empty input: 0 bits, so there is no grid and the digest is empty.';
+      $('hHex').textContent=''; cv.width=1; cv.height=1; cv.style.width='1px'; cv.style.height='1px'; return;
+    }
+    var keep=n-K, S=stepsFor(n), rows=gameRows(n,keep), L=outLenFor(keep), C=chunksFor(keep);
+    if (n>2049){ $('hInfo').textContent='Input is too long for the picture (limit 256 bytes).'; return; }
+    if (rows*n>8000000){ $('hInfo').textContent='That many rows ('+rows+') on '+n+' cells is too large to draw. Lower the iteration count or the output length.'; return; }
+    var rec=new Uint8Array(rows*n), hd=hashRows(bits,keep,riffle,rec);
+    $('hInfo').innerHTML='<b>n = '+n+'</b> bits'+(K?' ('+keep+' from the input plus '+K+' appended)':'')+', so the game is '+n+' cells wide and runs <b>'+S+'</b> iteration'+(S===1?'':'s')+(C>1?' per grab':'')+'. Output: <b>'+L+'</b> bits'+
+      (C>1 ? ', taken as '+C+' grabs of '+keep+' cells, one after each round of '+S+' iterations, cut to length' : (L<keep ? ', the first '+L+' cells of the digest' : ''))+
+      (K?'. The last '+K+' cells of each grabbed row are ignored':'')+'. Output density <b>'+density(hd).toFixed(3)+'</b> (ideal 0.5).';
+    $('hHex').textContent=bitsToHex(hd);
+    drawGame(cv, rec, n, rows, false);
+    sizeCanvas(cv, n, 640);
+  }
+
+  // ---- section 2: many strings ----
+  function updateMany(){
+    var lines=$('many').value.split('\n').filter(function(l){return l.length>0;}).slice(0,24);
+    var box=$('cards'); box.innerHTML='';
+    var firstHash=null, firstN=-1, riffle=$('optRiffle').checked, K0=appCount();
+    lines.forEach(function(line,idx){
+      var bits=inputBits(line), n=bits.length, card=document.createElement('div'); card.className='card';
+      var keep=n-K0, rows=gameRows(n,keep);
+      if (n>520 || rows*n>1500000){ card.innerHTML='<div class="t">'+esc(line.slice(0,40))+'</div><div class="info">Too long to draw (limit 64 bytes, and not too many iterations).</div>'; box.appendChild(card); return; }
+      var rec=new Uint8Array(rows*n), h=hashRows(bits,keep,riffle,rec).slice();
+      var cv=document.createElement('canvas');
+      drawGame(cv, rec, n, rows, false);
+      var cmp='';
+      if (idx===0){ firstHash=h; firstN=n; cmp='reference for the Hamming distance'; }
+      else if (n===firstN){ var d=hamming(h,firstHash); cmp='Hamming distance to first: <b>'+d+'/'+h.length+'</b> ('+pct(d/h.length)+')'; }
+      else cmp='different length from the first';
+      card.innerHTML='<div class="t">'+esc(line)+'</div><div class="info">n = '+n+', density '+density(h).toFixed(2)+'</div>';
+      card.appendChild(cv);
+      var hex=document.createElement('div'); hex.className='mono'; hex.textContent=bitsToHex(h); card.appendChild(hex);
+      var c2=document.createElement('div'); c2.className='info'; c2.innerHTML=cmp; card.appendChild(c2);
+      box.appendChild(card);
+    });
+  }
+
+  // ---- section 3: single-bit change ----
+  function updateFlip(){
+    var bits=inputBits($('flipStr').value), n=bits.length, K=appCount(), riffle=$('optRiffle').checked;
+    var slider=$('flipIdx'), mn=n-K;   // only the input bits can be flipped, not the appended ones
+    if (mn===0){ $('flipInfo').textContent='Empty input has no bits to flip.'; return; }
+    var rows=gameRows(n,mn);
+    if (n>520 || rows*n>1500000){ $('flipInfo').textContent='Input too long, or too many iterations, for this view (limit 64 bytes).'; return; }
+    slider.max=mn-1; var idx=Math.min(+slider.value,mn-1); slider.value=idx; $('flipLab').textContent=idx;
+    var b1=bits.slice(); b1[idx]^=1;
+    var r0=new Uint8Array(rows*n), r1=new Uint8Array(rows*n), rx=new Uint8Array(rows*n);
+    var h0=hashRows(bits,mn,riffle,r0).slice(), h1=hashRows(b1,mn,riffle,r1);
+    for (var i=0;i<rx.length;i++) rx[i]=r0[i]^r1[i];
+    drawGame($('fc0'),r0,n,rows,false); drawGame($('fc1'),r1,n,rows,false); drawGame($('fc2'),rx,n,rows,true);
+    var d=hamming(h0,h1);
+    $('flipInfo').innerHTML='Flipped input bit <b>'+idx+'</b> (byte '+(idx>>3)+', bit '+(idx&7)+' counting from the top). The digests differ in <b>'+d+' of '+h0.length+'</b> bits ('+pct(d/h0.length)+').';
+    // per-row difference plot
+    var cv=$('flipPlot'), W=cv.parentElement.clientWidth, H=110, dpr=window.devicePixelRatio||1;
+    cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px';
+    var ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle=css('--panel'); ctx.fillRect(0,0,W,H);
+    var pad=6, pw=W-2*pad, ph=H-2*pad;
+    ctx.strokeStyle=css('--line'); ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(pad,pad+ph/2); ctx.lineTo(pad+pw,pad+ph/2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle=css('--hit'); ctx.lineWidth=1.5; ctx.beginPath();
+    var R=rows-1;
+    for (var t=0;t<=R;t++){
+      var c=0; for (var j=0;j<n;j++) c+=rx[t*n+j];
+      var x=pad+(R>0?t/R:0)*pw, y=pad+(1-c/n)*ph;
+      if (t===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+
+  // ---- section 4: battery ----
+  var running=false;
+  function tick(){ return new Promise(function(r){ setTimeout(r,0); }); }
+  function tbl(head, rows){
+    return '<table class="tests"><thead><tr>'+head.map(function(h){return '<th>'+h+'</th>';}).join('')+'</tr></thead><tbody>'+
+      rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+c+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table>';
+  }
+  function pv(p){ return '<span class="'+(p>=0.01?'pass':'fail')+'">'+fmtP(p)+'</span>'; }
+  function addSection(title){
+    var d=document.createElement('div'); d.innerHTML='<h3>'+title+'</h3>'; $('battery').appendChild(d); return d;
+  }
+  function capBits(a){ return a.length>1048576 ? a.subarray(0,1048576) : a; }
+  function progress(t){ $('prog').textContent=t; }
+
+  function drawHeat(cv, P, rows, cols){
+    cv.width=cols; cv.height=rows;
+    var ctx=cv.getContext('2d'), img=ctx.createImageData(cols,rows), base=[240,240,240];
+    for (var k=0;k<rows*cols;k++){
+      var d=P[k]-0.5, t=Math.min(1,Math.abs(d)/0.25), tg=d<0?[43,108,176]:[217,95,14], p=k*4;
+      for (var c=0;c<3;c++) img.data[p+c]=Math.round(base[c]+(tg[c]-base[c])*t);
+      img.data[p+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+    var cell=Math.max(1, Math.min(10, Math.floor(900/cols)));
+    cv.style.width=(cols*cell)+'px'; cv.style.height=(rows*cell)+'px';
+  }
+  function drawBias(cv, p, n, z4){
+    var W=Math.min(940, cv.parentElement.clientWidth), H=140, dpr=window.devicePixelRatio||1;
+    cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px';
+    var ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle=css('--panel'); ctx.fillRect(0,0,W,H);
+    var pad=8, pw=W-2*pad, ph=H-2*pad, bw=pw/n;
+    for (var i=0;i<n;i++){
+      var bad=Math.abs(p[i]-0.5)>z4;
+      ctx.fillStyle = bad ? css('--hit') : css('--accent');
+      var h=p[i]*ph; ctx.fillRect(pad+i*bw+1, pad+ph-h, Math.max(1,bw-2), h);
+    }
+    ctx.strokeStyle=css('--fg'); ctx.setLineDash([4,4]); ctx.beginPath(); ctx.moveTo(pad,pad+ph/2); ctx.lineTo(pad+pw,pad+ph/2); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  async function runBattery(){
+    if (running) return; running=true; $('run').disabled=true;
+    setWrap($('optWrap').checked); setRule(ruleVal()); setSkip(skipVal()); setAppend(appStr()); applyIter(); applyOut();
+    $('battery').innerHTML=''; $('summary').innerHTML='';
+    var K=appCount(), samples=+$('samples').value, rng=mulberry32(parseInt($('seed').value,10)||1), R={};
+    try {
+      // A. avalanche
+      var RF=$('optRiffle').checked;
+      progress('Avalanche by input length…'); await tick();
+      var sec=addSection('1. Avalanche: flip one random input bit, count output bits that change');
+      var rows=[], okAll=true, lens=[1,2,4,8,16,32];
+      for (var li=0;li<lens.length;li++){
+        var n=lens[li]*8; progress('Avalanche, '+n+' bits…'); await tick();
+        var a=avalancheStat(n,samples,RF,rng);
+        var ideal=Math.sqrt(0.25/outLenFor(n));
+        var ok=Math.abs(a.mean-0.5)<=0.02; if (n>=64 && !ok) okAll=false;
+        rows.push([n, '<span class="'+(ok?'pass':'fail')+'">'+a.mean.toFixed(4)+'</span>', a.std.toFixed(3)+' <span class="na">(ideal '+ideal.toFixed(3)+')</span>', a.min.toFixed(2)+' to '+a.max.toFixed(2)]);
+      }
+      sec.insertAdjacentHTML('beforeend', tbl(['Input bits','Mean','Std dev','Range'], rows)+
+        '<div class="legend">The ideal mean is 0.5, with a standard deviation near &radic;(0.25/n). Green means within 0.02 of 0.5. The summary judges inputs of 64 bits or more.</div>');
+      R.avalanche=okAll;
+
+      // B. SAC
+      progress('Strict avalanche matrix…'); await tick();
+      sec=addSection('2. Strict avalanche matrix, 32-bit inputs');
+      var sac=sacMatrix(32, Math.min(samples,3000), RF, rng);
+      var cv=document.createElement('canvas'); sec.appendChild(cv); drawHeat(cv, sac.P, sac.rows, sac.cols);
+      sec.insertAdjacentHTML('beforeend','<div class="legend">Row i, column j: how often digest bit j flips when input bit i flips. White is the ideal 0.5, blue flips less often, orange more often. Mean '+sac.mean.toFixed(4)+', min '+sac.min.toFixed(3)+', max '+sac.max.toFixed(3)+'. Cells more than 4 standard errors from 0.5: <b class="'+(sac.badCells===0?'pass':'fail')+'">'+sac.badCells+' of '+sac.cells+'</b> (an ideal function would give about 0).</div>');
+      R.sac=sac.badCells;
+
+      // C. bias
+      progress('Output bit balance…'); await tick();
+      sec=addSection('3. Output bit balance, 32-bit random inputs');
+      var bs=biasStat(32, Math.min(samples*4,20000), RF, rng);
+      var cb=document.createElement('canvas'); sec.appendChild(cb);
+      var sd=Math.sqrt(0.25/Math.min(samples*4,20000));
+      drawBias(cb, bs.p, bs.p.length, 4*sd);
+      var badPos=[]; bs.p.forEach(function(pp,i){ if (Math.abs(pp-0.5)>4*sd) badPos.push(i+' ('+pp.toFixed(2)+')'); });
+      sec.insertAdjacentHTML('beforeend','<div class="legend">Probability that each output bit position is 1 (ideal 0.5, dashed). Orange bars are more than 4 standard errors off. Biased positions: <b class="'+(badPos.length===0?'pass':'fail')+'">'+(badPos.length? badPos.join(', ') : 'none')+'</b>.</div>');
+      R.bias=badPos.length;
+
+      // D. exhaustive
+      sec=addSection('4. Collisions: hash every possible input of n bits');
+      rows=[]; var ex16=null;
+      for (var q=0;q<[8,12,16,20].length;q++){
+        var nn=[8,12,16,20][q]; progress('Exhaustive, n = '+nn+'…'); await tick();
+        var e1=exhaustive(nn,RF);
+        if (nn===16) ex16=e1;
+        rows.push([nn, e1.N.toLocaleString(), '<b>'+pct(e1.fraction)+'</b>', e1.maxMult, pct(e1.reference)]);
+      }
+      sec.insertAdjacentHTML('beforeend', tbl(['n bits','Inputs','Distinct digests','Largest collision group','Random function would give'], rows)+
+        '<div class="legend">The last column is what a random function would give (about 63.2%). A permutation would leave 100%. Distinct digests fewer than that mean the map throws information away, and the digest has less entropy than its length suggests.</div>');
+      R.collide=ex16.fraction; R.collideRef=ex16.reference;
+
+      // E. randomness suite
+      progress('Randomness tests on digest streams…'); await tick();
+      sec=addSection('5. Randomness tests on streams of digests (32-bit inputs, 6000 digests each)');
+      var streams=[
+        ['Counter inputs 0, 1, 2, …', counterStream(32,6000,RF)],
+        ['Random inputs', randomStream(32,6000,RF,rng)],
+        ['Digest(x) XOR digest(x with one bit flipped)', diffStream(32,6000,RF,rng)]
+      ];
+      var suites=[], allPass=true;
+      for (var s=0;s<streams.length;s++){ progress('Randomness tests, stream '+(s+1)+' of 3…'); await tick(); suites.push(runSuite(capBits(streams[s][1]))); }
+      rows=suites[0].map(function(r,i){
+        var row=[r.name];
+        for (var s2=0;s2<3;s2++){ var rr=suites[s2][i]; if (rr.na) row.push('<span class="na">n/a</span>'); else { row.push(pv(rr.p)); if (rr.p<0.01) allPass=false; } }
+        return row;
+      });
+      sec.insertAdjacentHTML('beforeend', tbl(['Test'].concat(streams.map(function(x){return x[0];})), rows)+
+        '<div class="legend">Each stream is '+capBits(streams[0][1]).length.toLocaleString()+' bits'+(streams[0][1].length>1048576?' (cut to the first 1,048,576)':'')+'. A test passes at p &ge; 0.01.</div>');
+      R.suite=allPass;
+
+      // F. edge cases
+      progress('Edge cases…'); await tick();
+      sec=addSection('6. Special inputs');
+      function mk(n,f){ var x=new Uint8Array(n); for (var i=0;i<n;i++) x[i]=f(i); return x; }
+      var cases=[
+        ['all zeros, 8 bits', mk(8,function(){return 0;})],
+        ['all zeros, 64 bits', mk(64,function(){return 0;})],
+        ['all ones, 8 bits', mk(8,function(){return 1;})],
+        ['all ones, 64 bits', mk(64,function(){return 1;})],
+        ['single 1 at the first bit, 64 bits', mk(64,function(i){return i===0?1:0;})],
+        ['single 1 in the middle, 64 bits', mk(64,function(i){return i===32?1:0;})],
+        ['single 1 at the last bit, 64 bits', mk(64,function(i){return i===63?1:0;})],
+        ['alternating 0101…, 64 bits', mk(64,function(i){return i&1;})],
+        ['"ab" repeated 16 times, 256 bits', strToBits('ab'.repeat(16))]
+      ];
+      var zeroFixed=false;
+      rows=cases.map(function(c){
+        var h=hashMsg(c[1],RF), hex=bitsToHex(h), allZero=h.every(function(v){return v===0;});
+        if (c[0].indexOf('all zeros')===0 && allZero) zeroFixed=true;
+        return [c[0], '<span class="mono">'+(hex.length>40?hex.slice(0,40)+'…':hex)+'</span>', density(h).toFixed(2), allZero?'<span class="fail">digest is all zeros</span>':''];
+      });
+      sec.insertAdjacentHTML('beforeend', tbl(['Input','Digest (hex)','Density',''], rows));
+      R.zero=!zeroFixed;
+
+      // G. shift structure
+      progress('Shift structure…'); await tick();
+      sec=addSection('7. Shift structure: does rotating the input rotate the digest?');
+      rows=[]; var shiftFree=true, tTrials=Math.min(samples,300);   // fewer trials when the digest is long, because the check is quadratic in its length
+      var widths=[16,17,64,65,128,129];
+      for (var wi=0;wi<widths.length;wi++){
+        var wn=widths[wi]; progress('Shift structure, '+wn+' bits…'); await tick();
+        var dm=outLenFor(wn), tt=Math.max(20, Math.min(tTrials, Math.floor(4e6/(dm*dm))));
+        var sr=shiftStat(wn,tt,RF,rng), sb=shiftBaseline(wn,tt,rng);
+        if (sr.exact>0.01) shiftFree=false;
+        rows.push([wn, wn%2?'odd':'even', '<span class="'+(sr.exact<=0.01?'pass':'fail')+'">'+pct(sr.exact)+'</span>', sr.meanMin.toFixed(3), sb.toFixed(3)]);
+      }
+      sec.insertAdjacentHTML('beforeend', tbl(['Input bits','Width','Digest is a rotation of the original','Mean closest-rotation distance / n','Same for unrelated random strings'], rows)+
+        '<div class="legend">Each trial rotates a random input by 1, 2 or 3 places (any appended bits stay where they are) and checks whether the new digest equals the old digest rotated by some amount. The ideal is 0%, with the closest-rotation distance matching the unrelated-strings column. A rate of 1% or less counts as chance, since a lucky match is possible for short inputs. With riffle off and wraparound on, every rule commutes with rotation, so with nothing appended the rate is 100%; with appended bits it can stay above 0%. With a full-row riffle the same holds at odd widths, because the riffle is multiplication by 2 mod n there. Leaving cells out of the riffle breaks the symmetry.</div>');
+      R.shift=shiftFree;
+
+      // summary
+      var checks=[
+        [R.avalanche, 'Avalanche: mean output change within 0.02 of 0.5 for inputs of 64 bits or more'],
+        [R.sac===0, 'Strict avalanche: every input/output bit pair flips about half the time (32-bit inputs)'],
+        [R.bias===0, 'Output bit balance: every output position is 1 about half the time'],
+        [R.collide>=0.79*R.collideRef, 'Collisions: the share of distinct digests over all 16-bit inputs is within 79% of what a random function gives ('+pct(R.collide)+' against '+pct(R.collideRef)+')'],
+        [R.suite, 'Randomness suite passes on all three digest streams'],
+        [R.zero, 'All-zero input does not hash to all zeros'],
+        [R.shift, 'Rotating the input never produces a rotated digest (even and odd widths)']
+      ];
+      var passed=checks.filter(function(c){return c[0];}).length;
+      $('summary').innerHTML='<h3>Summary: '+passed+' of '+checks.length+' checks passed ('+(HASH_WRAP?'wraparound':'white caps')+', rule '+ruleVal()+', '+(RF?'riffle leaves out '+RIFFLE_SKIP+' cell'+(RIFFLE_SKIP===1?'':'s'):'no riffle')+', iterations '+iterText()+', output '+outText()+(K?', appended '+appStr():', nothing appended')+')</h3><ul class="checks">'+
+        checks.map(function(c){return '<li><span class="tag '+(c[0]?'pass':'fail')+'">'+(c[0]?'Pass':'Fail')+'</span><span>'+c[1]+'</span></li>';}).join('')+'</ul>';
+      progress('Done.');
+    } catch(err){
+      progress('Error: '+err.message);
+    }
+    running=false; $('run').disabled=false;
+  }
+
+  // ---- wiring ----
+  function all(){ setWrap($('optWrap').checked); setRule(ruleVal()); setSkip(skipVal()); applyIter(); applyOut(); updateHash(); updateMany(); updateFlip(); }
+  $('optWrap').addEventListener('change', all);
+  $('optSkip').addEventListener('input', all);
+  $('optRule').addEventListener('input', all);
+  $('optIterMode').addEventListener('change', all);
+  $('optIterVal').addEventListener('input', all);
+  $('optOutMode').addEventListener('change', all);
+  $('optOutVal').addEventListener('input', all);
+  $('inp').addEventListener('input', updateHash);
+  $('many').addEventListener('input', updateMany);
+  $('flipStr').addEventListener('input', function(){ updateFlip(); });
+  $('flipIdx').addEventListener('input', updateFlip);
+  $('optRiffle').addEventListener('change', all);
+  $('optApp').addEventListener('input', function(){
+    var c=this.value.replace(/[^01]/g,''); if (c!==this.value) this.value=c;   // only 0s and 1s
+    all();
+  });
+  $('run').addEventListener('click', runBattery);
+  window.addEventListener('resize', updateFlip);
+  all();
+})();
+</script>
+</body>
+</html>
